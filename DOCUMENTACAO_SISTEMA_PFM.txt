@@ -1,0 +1,818 @@
+================================================================================
+                    DOCUMENTAÇÃO TÉCNICA - SISTEMA PFM
+                    Programa Forças Mirins - CRM
+================================================================================
+
+ÚLTIMA ATUALIZAÇÃO: 28/12/2024
+
+
+================================================================================
+1. VISÃO GERAL DO PROJETO
+================================================================================
+
+O Sistema PFM (Programa Forças Mirins) é um CRM completo para gerenciamento
+de pré-matrículas e matrículas de jovens no programa social.
+
+OBJETIVO:
+Gerenciar todo o ciclo de vida da matrícula, desde a pré-inscrição pública
+até a efetivação completa com controle de frequência e comportamento.
+
+TECNOLOGIAS UTILIZADAS:
+- Frontend: React + TypeScript + Vite
+- Estilização: Tailwind CSS
+- Backend/Banco de Dados: Supabase (PostgreSQL)
+- Autenticação: Supabase Auth
+- Ícones: Lucide React
+
+
+================================================================================
+2. ESTRUTURA DO BANCO DE DADOS
+================================================================================
+
+2.1 TABELAS PRINCIPAIS
+----------------------
+
+A) PROFILES (Perfis de Usuário)
+   - id: UUID (referencia auth.users)
+   - full_name: Nome completo
+   - role: Papel (admin, instructor)
+   - created_at: Data de criação
+
+B) PRE_MATRICULAS (Pré-Matrículas)
+   Campos Identificadores:
+   - id: UUID
+   - numero_ordem: Número sequencial por ano
+   - ano_referencia: Ano da matrícula
+   - chave_acesso: Chave PFM-XXXX para consulta pública
+   - status: pendente | efetivada | cancelada
+
+   Dados Básicos (Pré-Inscrição):
+   - nome_completo: Nome do aluno
+   - data_nascimento: Data de nascimento
+   - idade: Idade calculada
+   - responsavel_nome: Nome do responsável
+   - responsavel_cpf: CPF do responsável
+   - responsavel_whatsapp: WhatsApp do responsável
+   - data_agendamento: Data agendada para comparecimento
+
+   Dados Completos (Efetivação):
+   - nome_guerra: Nome de guerra único
+   - full_name: Nome completo (confirmação)
+   - birth_date: Data de nascimento (confirmação)
+   - age: Idade (confirmação)
+   - gender: Sexo
+   - blood_type: Tipo sanguíneo
+   - whatsapp: WhatsApp do aluno
+
+   Família:
+   - mother_name: Nome da mãe
+   - father_name: Nome do pai
+   - family_income: Renda familiar
+
+   Endereço:
+   - address_street: Rua
+   - address_number: Número
+   - address_neighborhood: Bairro
+   - address_city: Cidade (default: Teresina)
+   - address_state: Estado (default: PI)
+   - address_cep: CEP
+
+   Responsáveis (até 2):
+   - guardian1_name, guardian1_cpf, guardian1_titulo, guardian1_whatsapp
+   - guardian2_name, guardian2_cpf, guardian2_titulo, guardian2_whatsapp
+
+   Saúde (14 campos):
+   - health_1_plano_saude: Possui plano de saúde?
+   - health_2_vacina_covid: Vacinado contra COVID-19?
+   - health_3_assistencia_social: Recebe assistência social?
+   - health_4_psicologo: Faz acompanhamento psicológico?
+   - health_5_transtorno_psiquico: Possui transtorno psíquico?
+   - health_6_algum_problema: Possui algum problema de saúde?
+   - health_7_epiletico: É epilético?
+   - health_8_diabetico: É diabético?
+   - health_9_atividade_fisica: Pratica atividade física?
+   - health_10_restricao_alimentar: Possui restrição alimentar?
+   - health_11_acompanhamento_nutricional: Faz acompanhamento nutricional?
+   - health_12_alergia: Possui alguma alergia?
+   - health_13_medicamento: Usa algum medicamento?
+   - health_14_cirurgia: Já fez alguma cirurgia?
+
+   Controle:
+   - efetivada_em: Data/hora da efetivação
+   - efetivada_por: ID do instrutor que efetivou
+   - attendant_name: Nome do atendente
+   - guardian_signature: Assinatura do responsável
+   - attendant_signature: Assinatura do atendente
+   - created_at: Data de criação
+
+C) STUDENTS (Alunos Efetivados)
+   - id: UUID
+   - nome_guerra: Nome de guerra
+   - nome_completo: Nome completo
+   - data_nascimento: Data de nascimento
+   - cpf: CPF do aluno
+   - status: ativo | inativo | afastado
+   - ano_ingresso: Ano de ingresso
+   - turma: Turma
+   - created_at: Data de criação
+
+D) INSTRUCTORS (Instrutores)
+   - id: UUID (referencia profiles)
+   - full_name: Nome completo
+   - rank: Posto/Graduação
+   - specialty: Especialidade
+   - status: ativo | inativo
+   - created_at: Data de criação
+
+E) CONFIGURACOES_SISTEMA (Configurações de Agendamento)
+   - id: UUID
+   - modo_agendamento: fixo | especifico
+   - dias_semana_fixos: Array de dias (Segunda, Terça, etc.)
+   - updated_at: Última atualização
+
+F) AGENDAMENTOS (Datas Específicas)
+   - id: UUID
+   - data_inicio: Data de início
+   - data_fim: Data de fim
+   - ativo: Boolean
+   - motivo: Motivo do reagendamento
+   - created_at: Data de criação
+
+G) REAGENDAMENTOS (Histórico de Mudanças)
+   - id: UUID
+   - pre_matricula_id: Referência para pré-matrícula
+   - data_original: Data original
+   - data_nova: Nova data agendada
+   - motivo: Motivo da mudança
+   - alterado_por: ID do usuário
+   - created_at: Data da mudança
+
+
+2.2 ENUMS E TIPOS
+-----------------
+
+- pre_matricula_status: 'pendente' | 'efetivada' | 'cancelada'
+- user_role: 'admin' | 'instructor'
+- student_status: 'ativo' | 'inativo' | 'afastado'
+
+
+2.3 FUNÇÕES E TRIGGERS
+----------------------
+
+A) get_next_numero_ordem()
+   Retorna o próximo número de ordem sequencial para o ano atual.
+   Exemplo: Se existem 50 matrículas em 2024, retorna 51.
+
+B) get_next_agendamento_date()
+   Retorna a próxima data de agendamento baseada em:
+   - Modo FIXO: Próximo dia da semana configurado (ex: próxima terça-feira)
+   - Modo ESPECÍFICO: Próxima data cadastrada na tabela agendamentos
+
+C) generate_chave_pfm()
+   Gera chave única no formato PFM-XXXX.
+   Recicla números de matrículas canceladas/efetivadas.
+
+D) auto_generate_chave_pfm() [TRIGGER]
+   Gera automaticamente a chave PFM ao inserir nova pré-matrícula.
+
+E) clear_chave_pfm_on_completion() [TRIGGER]
+   Remove a chave PFM quando status muda para efetivada ou cancelada,
+   permitindo que o número seja reutilizado.
+
+
+2.4 POLÍTICAS RLS (ROW LEVEL SECURITY)
+---------------------------------------
+
+TABELA: pre_matriculas
+- INSERT: Qualquer pessoa pode inserir (público/anônimo)
+- SELECT: Usuários autenticados podem ver todas
+- SELECT: Qualquer pessoa pode consultar por chave_acesso
+- UPDATE: Apenas admins e instrutores
+- DELETE: Apenas admins e instrutores
+
+TABELA: profiles
+- SELECT: Usuários podem ver todos os perfis
+- INSERT: Admins podem criar qualquer perfil
+- UPDATE: Usuários podem atualizar apenas seu próprio perfil
+- DELETE: Nenhum usuário pode deletar
+
+TABELA: students
+- SELECT: Usuários autenticados podem ver todos
+- INSERT: Apenas admins e instrutores
+- UPDATE: Apenas admins e instrutores
+- DELETE: Apenas admins
+
+TABELA: instructors
+- SELECT: Usuários autenticados podem ver todos
+- INSERT: Apenas admins
+- UPDATE: Apenas admins
+- DELETE: Apenas admins
+
+
+================================================================================
+3. FLUXO DE PROCESSOS
+================================================================================
+
+3.1 FLUXO DE PRÉ-MATRÍCULA (Público)
+------------------------------------
+
+1. ACESSO PÚBLICO
+   - Usuário acessa /pre-matricula
+   - Não precisa estar logado
+
+2. PREENCHIMENTO BÁSICO
+   - Nome completo do aluno
+   - Data de nascimento (valida idade 7-17 anos)
+   - Nome do responsável
+   - CPF do responsável
+   - WhatsApp do responsável
+
+3. PROCESSAMENTO AUTOMÁTICO
+   - Sistema gera numero_ordem sequencial
+   - Sistema atribui ano_referencia atual
+   - Sistema gera chave_acesso (PFM-XXXX)
+   - Sistema calcula próxima data_agendamento baseado em configuração
+   - Status inicial: "pendente"
+
+4. TELA DE SUCESSO
+   - Mostra ID Militar (XX/YYYY)
+   - Mostra Chave PFM (PFM-XXXX) destacada para copiar
+   - Mostra data agendada com destaque
+   - Instruções claras sobre o que trazer:
+     * Documentos (RG, CPF, comprovante residência)
+     * Horário de atendimento
+     * Local
+     * Status atual
+
+
+3.2 FLUXO DE CONSULTA PÚBLICA
+------------------------------
+
+1. ACESSO PÚBLICO
+   - Usuário acessa /consultar
+   - Não precisa estar logado
+
+2. BUSCA POR CHAVE
+   - Digita a chave PFM-XXXX recebida
+   - Sistema busca na tabela pre_matriculas
+
+3. EXIBIÇÃO DE INFORMAÇÕES
+   - ID Militar
+   - Nome do aluno
+   - Data agendada (destaque visual)
+   - Status atual
+   - Instruções para comparecimento
+
+
+3.3 FLUXO DE EFETIVAÇÃO (Interno - Requer Login)
+-------------------------------------------------
+
+1. ACESSO RESTRITO
+   - Instrutor ou admin faz login
+   - Acessa módulo "Pré-Matrículas"
+
+2. LISTA DE PENDENTES
+   - Visualiza todas pré-matrículas com status "pendente"
+   - Pode buscar por nome ou chave PFM
+   - Pode filtrar por status
+   - Pode reagendar ou cancelar
+
+3. EFETIVAÇÃO
+   - Clica em "Efetivar" na pré-matrícula
+   - Abre formulário completo em várias abas:
+
+     ABA 1 - DADOS PESSOAIS:
+     - Nome de guerra (obrigatório, único)
+     - Nome completo (pré-preenchido)
+     - Data de nascimento (pré-preenchida)
+     - Idade (calculada automaticamente)
+     - Sexo
+     - Tipo sanguíneo
+     - WhatsApp do aluno
+
+     ABA 2 - DADOS FAMILIARES:
+     - Nome da mãe
+     - Nome do pai
+     - Renda familiar
+
+     ABA 3 - ENDEREÇO:
+     - Rua
+     - Número
+     - Bairro
+     - Cidade (default: Teresina)
+     - Estado (default: PI)
+     - CEP
+
+     ABA 4 - RESPONSÁVEIS:
+     - Responsável 1 (pré-preenchido com dados da pré-matrícula)
+       * Nome
+       * CPF
+       * Título de eleitor
+       * WhatsApp
+     - Responsável 2 (opcional)
+       * Mesmos campos
+
+     ABA 5 - SAÚDE (14 perguntas):
+     - Cada campo com resposta sim/não/textarea
+
+     ABA 6 - REVISÃO E IMPRESSÃO:
+     - Mostra todos os dados preenchidos
+     - Nome do atendente
+     - Botão para imprimir ficha completa
+
+4. FINALIZAÇÃO
+   - Salva todos os dados na pré-matrícula
+   - Atualiza status para "efetivada"
+   - Registra efetivada_em (timestamp)
+   - Registra efetivada_por (ID do instrutor)
+   - Remove chave_acesso (libera para reutilização)
+   - Pode gerar registro em students (futuro)
+
+
+3.4 FLUXO DE REAGENDAMENTO
+---------------------------
+
+1. IDENTIFICAÇÃO
+   - Instrutor acessa pré-matrícula pendente
+   - Clica em "Reagendar"
+
+2. SELEÇÃO DE NOVA DATA
+   - Escolhe nova data no calendário
+   - Informa motivo do reagendamento
+
+3. PROCESSAMENTO
+   - Cria registro em reagendamentos
+   - Atualiza data_agendamento na pré-matrícula
+   - Mantém histórico completo
+
+
+3.5 FLUXO DE CANCELAMENTO
+--------------------------
+
+1. CANCELAMENTO
+   - Instrutor seleciona pré-matrícula
+   - Clica em "Cancelar"
+   - Confirma ação
+
+2. PROCESSAMENTO
+   - Atualiza status para "cancelada"
+   - Remove chave_acesso (libera para reutilização)
+   - Mantém registro para histórico
+
+
+================================================================================
+4. COMPONENTES PRINCIPAIS DO FRONTEND
+================================================================================
+
+4.1 PÁGINAS PÚBLICAS
+--------------------
+
+A) PreEnrollmentPage (/pre-matricula)
+   - Formulário simples de pré-inscrição
+   - Validação de idade (7-17 anos)
+   - Tela de sucesso com dados importantes
+   - Design limpo e profissional
+
+B) ConsultaPublicaPage (/consultar)
+   - Busca por chave PFM
+   - Exibição de status e data agendada
+   - Instruções claras
+
+
+4.2 PÁGINAS INTERNAS (Requerem Login)
+--------------------------------------
+
+A) LoginPage
+   - Autenticação via Supabase Auth
+   - Email e senha
+
+B) Dashboard
+   - Visão geral do sistema
+   - Estatísticas principais
+
+C) PreEnrollmentsModule
+   - Lista todas pré-matrículas
+   - Filtros e busca
+   - Ações: visualizar, efetivar, reagendar, cancelar
+
+D) EnrollmentActivationForm
+   - Formulário completo em 6 abas
+   - Validações por aba
+   - Navegação entre abas
+   - Pré-preenchimento de dados
+   - Cálculo automático de idade
+
+E) PrintableEnrollmentSheet
+   - Ficha de matrícula formatada para impressão
+   - Todos os dados organizados por seção
+   - Layout A4
+   - Pronta para assinatura
+
+F) StudentsModule
+   - Gerenciamento de alunos efetivados
+   - CRUD completo
+
+G) InstructorsModule
+   - Gerenciamento de instrutores
+   - CRUD completo (apenas admin)
+
+H) ScheduleConfigModule
+   - Configuração de agendamento
+   - Modo fixo: seleciona dias da semana
+   - Modo específico: cadastra datas
+   - Gerencia períodos especiais
+
+I) AttendanceModule
+   - Controle de frequência (futuro)
+
+J) BehaviorModule
+   - Controle de comportamento (futuro)
+
+
+4.3 COMPONENTES AUXILIARES
+---------------------------
+
+A) Sidebar
+   - Navegação principal
+   - Controle de acesso por role
+
+B) Card
+   - Component base para cards
+
+C) AuthContext
+   - Gerenciamento de autenticação
+   - Estado global do usuário
+
+
+================================================================================
+5. REGRAS DE NEGÓCIO
+================================================================================
+
+5.1 VALIDAÇÕES DE PRÉ-MATRÍCULA
+--------------------------------
+
+IDADE:
+- Mínima: 7 anos completos
+- Máxima: 17 anos
+- Calculada baseada em data_nascimento vs data atual
+
+CAMPOS OBRIGATÓRIOS:
+- Nome completo do aluno
+- Data de nascimento
+- Nome do responsável
+- CPF do responsável (formato válido)
+- WhatsApp do responsável (formato válido)
+
+
+5.2 VALIDAÇÕES DE EFETIVAÇÃO
+-----------------------------
+
+NOME DE GUERRA:
+- Obrigatório
+- Único no sistema
+- Sem caracteres especiais
+- Máximo 20 caracteres
+
+DOCUMENTOS:
+- CPF válido para responsáveis
+- Formato correto de datas
+
+PROGRESSÃO:
+- Não pode pular abas sem preencher obrigatórios
+- Validação por aba antes de avançar
+
+
+5.3 SISTEMA DE AGENDAMENTO
+---------------------------
+
+MODO FIXO:
+- Define dias da semana recorrentes
+- Exemplo: Toda terça e quinta-feira
+- Sistema sempre agenda para o próximo dia disponível
+
+MODO ESPECÍFICO:
+- Cadastra períodos/datas específicas
+- Útil para períodos atípicos
+- Sistema agenda para próxima data cadastrada
+
+MUDANÇA DE MODO:
+- Desativa automaticamente o modo anterior
+- Apenas um modo ativo por vez
+
+
+5.4 SISTEMA DE CHAVES PFM
+--------------------------
+
+GERAÇÃO:
+- Formato: PFM-XXXX (4 dígitos)
+- Sequencial de 0001 a 9999
+- Gerada automaticamente ao criar pré-matrícula
+
+RECICLAGEM:
+- Quando matrícula é efetivada: chave removida
+- Quando matrícula é cancelada: chave removida
+- Números liberados podem ser reutilizados
+- Sistema busca primeiro número disponível
+
+UNICIDADE:
+- Cada chave ativa é única
+- Apenas matrículas pendentes têm chave
+
+
+5.5 CONTROLE DE ACESSO
+----------------------
+
+PÚBLICO (Sem Login):
+- Criar pré-matrícula
+- Consultar por chave PFM
+
+INSTRUCTOR (Instrutor):
+- Visualizar todas pré-matrículas
+- Efetivar matrículas
+- Reagendar matrículas
+- Cancelar matrículas
+- Gerenciar alunos
+- Controle de frequência/comportamento
+
+ADMIN (Administrador):
+- Tudo que instrutor pode
+- Gerenciar instrutores
+- Gerenciar configurações de sistema
+- Criar outros administradores
+
+
+================================================================================
+6. INTERFACE DO USUÁRIO
+================================================================================
+
+6.1 DESIGN SYSTEM
+-----------------
+
+CORES:
+- Background: Gray-950 (quase preto)
+- Texto principal: White/Gray-100
+- Texto secundário: Gray-400
+- Destaque: Emerald-500 (verde)
+- Perigo: Red-500
+- Aviso: Yellow-500
+
+TIPOGRAFIA:
+- Font: System fonts (sans-serif)
+- Títulos: Bold, tamanhos grandes
+- Corpo: Regular/Medium
+
+COMPONENTES:
+- Cards com bordas sutis
+- Botões com estados hover/active
+- Inputs com foco destacado
+- Modais centralizados
+
+
+6.2 NAVEGAÇÃO
+-------------
+
+PÚBLICA:
+- URLs diretas (/pre-matricula, /consultar)
+- Sem sidebar
+- Layout full-width
+
+INTERNA:
+- Sidebar fixa à esquerda
+- Conteúdo principal à direita
+- Troca de views sem reload
+
+
+6.3 FEEDBACK VISUAL
+-------------------
+
+LOADING:
+- Spinners para operações assíncronas
+- Mensagens "Carregando..."
+
+SUCESSO:
+- Mensagens verdes
+- Ícones de check
+
+ERRO:
+- Mensagens vermelhas
+- Ícones de alerta
+
+STATUS:
+- Badges coloridos por status
+- Icons contextuais
+
+
+================================================================================
+7. FLUXO DE DADOS
+================================================================================
+
+7.1 CRIAÇÃO DE PRÉ-MATRÍCULA
+-----------------------------
+
+1. Usuário preenche formulário
+2. Frontend valida dados
+3. Frontend envia INSERT para Supabase
+4. TRIGGER auto_generate_chave_pfm executa
+5. Função generate_chave_pfm() gera chave
+6. Função get_next_numero_ordem() gera número
+7. Função get_next_agendamento_date() calcula data
+8. Registro inserido com todos dados
+9. Frontend recebe confirmação
+10. Mostra tela de sucesso
+
+
+7.2 EFETIVAÇÃO DE MATRÍCULA
+----------------------------
+
+1. Instrutor abre modal de efetivação
+2. Frontend carrega dados existentes
+3. Instrutor preenche abas progressivamente
+4. Cada aba valida antes de avançar
+5. Aba final mostra revisão completa
+6. Instrutor confirma efetivação
+7. Frontend envia UPDATE para Supabase
+8. Atualiza todos campos + status + efetivada_em + efetivada_por
+9. TRIGGER clear_chave_pfm_on_completion executa
+10. Chave PFM removida (valor NULL)
+11. Frontend atualiza lista
+12. Opção de imprimir ficha
+
+
+7.3 CONSULTA PÚBLICA
+--------------------
+
+1. Usuário digita chave PFM
+2. Frontend busca em pre_matriculas
+3. Filtro: chave_acesso = input AND chave_acesso IS NOT NULL
+4. Policy RLS permite acesso público se chave existe
+5. Retorna dados se encontrado
+6. Mostra informações ou mensagem de "não encontrado"
+
+
+================================================================================
+8. SEGURANÇA
+================================================================================
+
+8.1 AUTENTICAÇÃO
+----------------
+
+- Supabase Auth com email/password
+- Sessões gerenciadas automaticamente
+- Token JWT em headers
+
+8.2 AUTORIZAÇÃO
+---------------
+
+- RLS (Row Level Security) em todas tabelas
+- Políticas baseadas em role do usuário
+- Funções verificam auth.uid() e role
+
+8.3 VALIDAÇÃO
+-------------
+
+- Frontend valida inputs (UX)
+- Backend valida via constraints
+- Constraints de NOT NULL, UNIQUE, CHECK
+
+8.4 DADOS SENSÍVEIS
+-------------------
+
+- CPFs armazenados como texto
+- Sem criptografia adicional (considerar futuro)
+- Acesso restrito via RLS
+
+
+================================================================================
+9. PERFORMANCE
+================================================================================
+
+9.1 OTIMIZAÇÕES DE BANCO
+-------------------------
+
+- Índices automáticos em PKs e UNIQUEs
+- Constraint UNIQUE em (numero_ordem, ano_referencia)
+- Constraint UNIQUE em nome_guerra
+- Constraint UNIQUE em chave_acesso
+
+9.2 OTIMIZAÇÕES DE FRONTEND
+----------------------------
+
+- React hooks para state management
+- useEffect para carregamento assíncrono
+- Filtering/searching no client-side
+- Componentes modulares e reutilizáveis
+
+
+================================================================================
+10. MANUTENÇÃO E SUPORTE
+================================================================================
+
+10.1 LOGS E AUDITORIA
+---------------------
+
+REGISTROS AUTOMÁTICOS:
+- created_at em todas tabelas principais
+- efetivada_em registra timestamp de efetivação
+- efetivada_por registra quem efetivou
+- reagendamentos mantém histórico completo
+
+FUTURAS MELHORIAS:
+- Tabela de audit_log para todas alterações
+- Registrar IPs e user agents
+- Notificações de ações críticas
+
+
+10.2 BACKUP E RECUPERAÇÃO
+--------------------------
+
+- Supabase gerencia backups automáticos
+- Exportar dados periodicamente
+- Migrations versionadas no Git
+
+
+10.3 MONITORAMENTO
+------------------
+
+- Supabase Dashboard para métricas
+- Logs de erro no console browser
+- Tratamento de erros com try/catch
+
+
+================================================================================
+11. ROADMAP E MELHORIAS FUTURAS
+================================================================================
+
+11.1 FUNCIONALIDADES PLANEJADAS
+--------------------------------
+
+CURTO PRAZO:
+- [ ] Sistema de notificações (WhatsApp/Email)
+- [ ] Impressão de comprovante de pré-matrícula
+- [ ] Filtros avançados na lista de matrículas
+- [ ] Dashboard com gráficos
+
+MÉDIO PRAZO:
+- [ ] Módulo de frequência completo
+- [ ] Módulo de comportamento completo
+- [ ] Relatórios customizáveis
+- [ ] Exportação para Excel/PDF
+- [ ] Sistema de notas/avaliações
+
+LONGO PRAZO:
+- [ ] App móvel (React Native)
+- [ ] Integração com sistemas externos
+- [ ] BI e analytics avançados
+- [ ] Sistema de mensageria interno
+
+
+11.2 MELHORIAS TÉCNICAS
+-----------------------
+
+- [ ] Testes automatizados (Jest/Vitest)
+- [ ] CI/CD pipeline
+- [ ] Documentação API
+- [ ] Versionamento semântico
+- [ ] Code splitting e lazy loading
+- [ ] PWA (Progressive Web App)
+- [ ] Internacionalização (i18n)
+
+
+================================================================================
+12. TROUBLESHOOTING COMUM
+================================================================================
+
+12.1 PROBLEMAS E SOLUÇÕES
+-------------------------
+
+PROBLEMA: "RLS policy violation"
+SOLUÇÃO: Verificar se usuário está autenticado e tem role correto
+
+PROBLEMA: "Chave PFM não encontrada"
+SOLUÇÃO: Verificar se matrícula não foi efetivada/cancelada (chave removida)
+
+PROBLEMA: "Nome de guerra já existe"
+SOLUÇÃO: Escolher outro nome, constraint UNIQUE impede duplicatas
+
+PROBLEMA: "Idade fora do range"
+SOLUÇÃO: Aceita apenas 7-17 anos, verificar data de nascimento
+
+PROBLEMA: "Data de agendamento não calculada"
+SOLUÇÃO: Verificar configuração do sistema (modo fixo ou específico)
+
+
+================================================================================
+13. CONTATOS E SUPORTE
+================================================================================
+
+DOCUMENTAÇÃO TÉCNICA: Este arquivo
+REPOSITÓRIO: [URL do Git - se aplicável]
+SUPORTE: [Email/WhatsApp do suporte]
+
+
+================================================================================
+FIM DA DOCUMENTAÇÃO
+================================================================================
+
+Versão: 1.0
+Data: 28/12/2024
+Autor: Sistema PFM Development Team
